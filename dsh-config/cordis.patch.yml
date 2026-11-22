@@ -1,0 +1,32 @@
+# Reference copy of the DSH profile patch (the authoritative copy is
+# rendered into the PVC at first boot from manifests/03-configmaps.yaml;
+# afterwards Settings -> Models writes the PVC copy directly).
+#
+# Only the egress sidecar (127.0.0.1:3128) is used as an exit — Kong then
+# terminates TLS and validates the sidecar-injected JWT.
+#
+# If Kong's upstream rejects the request shape, add compat switches on the
+# route (from the providers guide):
+#   compat:
+#     supportsDeveloperRole: false   # many gateways reject role: developer
+#     maxTokensField: max_tokens     # gateways that only know max_tokens
+# and for DeepSeek models behind OpenAI-compatible gateways that think by
+# default, on the model:
+#   compat:
+#     thinkingFormat: deepseek
+- id: llm-pi-ai
+  config:
+    providers:
+      kong-openai:
+        api: openai-completions
+        baseURL: http://127.0.0.1:3128/llm/openai/v1
+        apiKeyEnv: DSH_KONG_MARKER
+        models:
+          - id: deepseek-chat
+          - id: deepseek-reasoner
+      kong-anthropic:
+        api: anthropic-messages
+        baseURL: http://127.0.0.1:3128/llm/anthropic/v1
+        apiKeyEnv: DSH_KONG_MARKER
+        models:
+          - id: claude-sonnet-4-5

@@ -1,0 +1,88 @@
+# Ingress + egress lockdown. THE security boundary for user pods.
+# Console: Networking -> NetworkPolicies -> Create -> From YAML
+#
+# Remember the design truth: model-written scripts receive no proxy variables
+# by design, so these policies — not DSH — decide whether they get anywhere.
+#
+# Prerequisite: the namespace that runs your ingress controller must carry the
+# OpenShift router label (it does by default on OpenShift 4:
+# network.openshift.io/policy-group=ingress on the router's namespace).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dsh-ingress
+  namespace: dsh-apps
+spec:
+  podSelector:
+    matchLabels:
+      app: dsh
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              network.openshift.io/policy-group: ingress
+      ports:
+        - port: 8080
+          protocol: TCP
+
+---
+# Egress: default deny. Allow DNS and Kong ONLY. No pod-to-pod, no K8s API,
+# no internet. Kong itself holds its own egress policy for the real upstreams.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dsh-egress
+  namespace: dsh-apps
+spec:
+  podSelector:
+    matchLabels:
+      app: dsh
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kong
+      ports:
+        - port: 8443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+      ports:
+        - port: 5353
+          protocol: UDP
+        - port: 5353
+          protocol: TCP
+
+# NOTE: if your router/ingress namespace label differs (openshift IngressController
+# default: network.openshift.io/policy-group=ingress), check with:
+#   oc get namespace -L network.openshift.io/policy-group | grep -i ingress
+
+# ── SIMPLER ALTERNATIVE for egress (OpenShift OVN-only) ─────────────────────
+# EgressFirewall: one namespace-wide object instead of podSelectors. Keep the
+# ingress NetworkPolicy above (EgressFirewall is egress-only). Rules are
+# first-match-wins, so the deny-all must come LAST.
+# apiVersion: security.openshift.io/v1
+# kind: EgressFirewall
+# metadata:
+#   name: default
+#   namespace: dsh-apps
+# spec:
+#   egress:
+#     - type: Allow
+#       to:
+#         dnsName: kong.kong.svc.cluster.local
+#     - type: Allow          # cluster DNS (service IP via CIDR)
+#       to:
+#         cidrSelector: 172.30.0.2/32
+#       ports:
+#         - { port: 53, protocol: UDP }
+#         - { port: 53, protocol: TCP }
+#         - { port: 5353, protocol: TCP }
+#     - type: Deny
+#       to:
+#         cidrSelector: 0.0.0.0/0
+# (Look up your cluster DNS ClusterIP: oc -n openshift-dns get svc dns-default)

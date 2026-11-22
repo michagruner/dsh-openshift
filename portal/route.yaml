@@ -1,0 +1,15 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: dsh-portal
+  namespace: dsh-apps
+spec:
+  host: portal-dsh.apps.example.com
+  to:
+    kind: Service
+    name: dsh-portal
+  port:
+    targetPort: 8000
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

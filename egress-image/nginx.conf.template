@@ -1,0 +1,58 @@
+# Full nginx.conf for the egress sidecar.
+# start.sh renders this with envsubst (${KONG_UPSTREAM_HOST}, ${KONG_JWT})
+# into /tmp/nginx.conf, so nginx sees LITERAL values and resolves the Kong
+# service name once at config load via /etc/resolv.conf (no resolver
+# directive needed, no variable proxy_pass).
+pid /tmp/nginx.pid;
+error_log /tmp/nginx-error.log warn;
+
+events {
+    worker_connections 256;
+}
+
+http {
+    access_log /tmp/nginx-access.log;
+    client_body_temp_path /tmp/nginx-body;
+    proxy_temp_path       /tmp/nginx-proxy;
+
+    server {
+        listen 3128;
+
+        # Trust boundary (revised — see HARDENING.md A2):
+        #   * The pod-side JWT is IDENTITY, not a path capability. The pod can
+        #     only ever BE the user; Kong's per-route plugins (ACLs, quotas,
+        #     guardrails) decide which APIs that identity may call.
+        #   * Therefore nginx forwards EVERYTHING to the Kong DATA PLANE 1:1.
+        #     The data plane only exposes configured routes — it never serves
+        #     Kong's admin/management API (separate listener, never pointed
+        #     here; guard that with a Kong-side allowlist or network policy).
+        #   * Optional pod-side denylist for hygiene if you ever expose
+        #     management paths on the same listener — do not put them there.
+        #   * DNS note: proxy_pass with a literal hostname is resolved ONCE
+        #     at config load (start.sh envsubst), so this path performs ZERO
+        #     runtime DNS lookups.
+        location / {
+            proxy_pass https://${KONG_UPSTREAM_HOST};
+
+            # TLS: Kong terminates HTTPS. Trust the cluster CA chain.
+            proxy_ssl_server_name on;
+            proxy_ssl_name ${KONG_UPSTREAM_HOST};
+            proxy_ssl_trusted_certificate /etc/pki/tls/cluster-ca.pem;
+            proxy_ssl_verify on;
+            proxy_ssl_protocols TLSv1.2 TLSv1.3;
+
+            # Identity injection: this REPLACES whatever Authorization the
+            # dsh process sent (its DSH_KONG_MARKER value), so the JWT never
+            # has to exist inside the dsh container.
+            proxy_set_header Host ${KONG_UPSTREAM_HOST};
+            proxy_set_header Authorization "Bearer ${KONG_JWT}";
+
+            # Model calls are long-lived SSE streams.
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+            proxy_read_timeout  600s;
+            proxy_send_timeout  600s;
+        }
+    }
+}

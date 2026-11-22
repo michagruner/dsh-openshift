@@ -1,0 +1,83 @@
+# DshUser CRD: the unit of per-user desired state.
+# Console (one-time, then managed in Git):
+#   Administration -> CustomResourceDefinitions -> Create -> From YAML
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: dshusers.dsh.example.com
+spec:
+  group: dsh.example.com
+  scope: Namespaced
+  names:
+    plural: dshusers
+    singular: dshuser
+    kind: DshUser
+    shortNames: [dshu]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                displayName:
+                  type: string
+                storageSize:
+                  type: string
+                  default: 20Gi
+                quotaPerHour:
+                  type: integer
+                  default: 0          # 0 = no per-user quota object (org default)
+                  minimum: 0
+                suspended:
+                  type: boolean
+                  default: false      # true -> operator scales Deployment to 0
+                idleTimeoutMinutes:
+                  type: integer
+                  default: 30         # operator scales to 0 after this much quiet time
+                routeHost:
+                  type: string        # e.g. dsh-alice.apps.example.com
+              required: [routeHost]
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                  enum: [Provisioning, Ready, IdleScaled, Suspended, Error]
+                message:
+                  type: string
+                lastSeenAt:
+                  type: string       # RFC3339; portal-stamped at every /dsh visit
+                  format: date-time  # warm-pool ranking signal
+      additionalPrinterColumns:
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Host
+          type: string
+          jsonPath: .spec.routeHost
+        - name: Suspended
+          type: boolean
+          jsonPath: .spec.suspended
+---
+# Example user CR — this file is all it takes to onboard 'alice' at scale.
+# One file per user in Git; ArgoCD applies it (see argocd-applicationset.yaml).
+apiVersion: dsh.example.com/v1
+kind: DshUser
+metadata:
+  name: alice
+  namespace: team-platform
+  labels:
+    dsh.team: platform
+spec:
+  displayName: Alice Example
+  storageSize: 20Gi
+  quotaPerHour: 5000
+  suspended: false
+  routeHost: dsh-alice.apps.example.com

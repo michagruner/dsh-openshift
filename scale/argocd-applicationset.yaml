@@ -1,0 +1,43 @@
+# GitOps layer: per-team ApplicationSets that pick up every DshUser CR from
+# Git. Console-typing objects ends here; users are onboarded by committing a
+# CR file (or by the portal committing one on first login).
+#
+# Layout in Git (app repo):
+#   teams/<team>/baseline/        NetworkPolicies, ResourceQuota (per namespace)
+#   teams/<team>/users/<user>.yaml   DshUser CRs
+#
+# Prerequisite: OpenShift GitOps (ArgoCD) installed; CRD applied; operator
+# running (it reconciles CR -> objects; ArgoCD only manages the CRs).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dsh-users-team-platform
+  namespace: openshift-gitops
+spec:
+  goTemplate: true
+  generators:
+    - git:
+        repoURL: https://git.example.com/dsh/fleet.git
+        revision: main
+        files:
+          - path: "teams/platform/users/*.yaml"   # one DshUser per file
+  template:
+    metadata:
+      name: "dsh-{{index .path.segments 1}}-{{.path.basename}}"
+    spec:
+      project: dsh
+      source:
+        repoURL: https://git.example.com/dsh/fleet.git
+        targetRevision: main
+        path: "teams/platform/baseline"           # shared baseline first
+        # The CR file itself is applied as an extra source / kustomize entry;
+        # simplest robust pattern: baseline chart + a `users` kustomize dir.
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: team-platform
+      syncPolicy:
+        automated:
+          prune: true        # CR deleted from Git -> user offboarded (PVC retained)
+          selfHeal: true     # CR edited in the console -> reverted
+      syncOptions:
+        - CreateNamespace=false

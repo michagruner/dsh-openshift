@@ -1,0 +1,49 @@
+# The portal's ServiceAccount is the ONLY component allowed to talk to the
+# K8s API. The user pods' ServiceAccount stays verb-less and token-less.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dsh-portal
+  namespace: dsh-apps
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dsh-portal
+  namespace: dsh-apps
+rules:
+  # pod lifecycle + logs (launch-token handoff reads 'dsh web: ...' lines)
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # scale the user deployments up/down (spin-up on login; the idle timer
+  # in the operator owns scale-down)
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  # lazy onboarding: ensure the DshUser CR exists on first login
+  # (scale/ONE-GROUP-RECIPE.md); the operator does the provisioning
+  - apiGroups: ["dsh.example.com"]
+    resources: ["dshusers"]
+    verbs: ["get", "create"]
+  # stamp status.lastSeenAt for the operator's warm pool ranking
+  - apiGroups: ["dsh.example.com"]
+    resources: ["dshusers/status"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dsh-portal
+  namespace: dsh-apps
+subjects:
+  - kind: ServiceAccount
+    name: dsh-portal
+    namespace: dsh-apps
+roleRef:
+  kind: Role
+  name: dsh-portal
+  apiGroup: rbac.authorization.k8s.io

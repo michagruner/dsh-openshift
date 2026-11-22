@@ -1,0 +1,20 @@
+# Browser entry. TLS edge at the router; WebSocket-safe (Routes support WS).
+# Subdomain-per-user (Option A): no path prefix, cookies work unchanged, and
+# the DSH fence trusts exactly this host (--trusted-host).
+# Console: Networking -> Routes -> Create -> From YAML
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: dsh-alice
+  namespace: dsh-apps
+spec:
+  host: dsh-alice.apps.example.com
+  to:
+    kind: Service
+    name: dsh-alice
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

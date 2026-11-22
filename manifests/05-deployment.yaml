@@ -1,0 +1,161 @@
+# THE per-user pod: three containers, one replica, Recreate strategy.
+# Console: Workloads -> Deployments -> Create -> From YAML  (replace 'alice')
+#
+#   oauth2-proxy  0.0.0.0:8080  ->  idler 127.0.0.1:3081  ->  dsh 127.0.0.1:3080
+#   dsh           loopback :3080, idler in-path recording activity to the PVC
+#   egress        127.0.0.1:3128 (nginx->Kong) / 3129 (squid CONNECT allowlist)
+#
+# Scale-to-zero: the operator creates this Deployment with replicas: 0;
+# the portal scales it up on login, the operator's idle timer scales it
+# down after the quiet period (see scale/idle-lifecycle.md).
+#
+# The pod ServiceAccount is 'default' with NO token and NO RBAC verbs — only
+# the portal's own ServiceAccount talks to the K8s API (see portal/rbac.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dsh-alice
+  namespace: dsh-apps
+  labels:
+    dsh.user: alice
+    app: dsh
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # never two dsh processes on one PVC
+  selector:
+    matchLabels:
+      dsh.user: alice
+  template:
+    metadata:
+      labels:
+        dsh.user: alice
+        app: dsh            # selected by both NetworkPolicies
+    spec:
+      automountServiceAccountToken: false
+      # Kata (OpenShift sandboxed containers): VM boundary around the AGENT
+      # — the container that runs model-written code. Install the "OpenShift
+      # sandboxed containers" operator + KataConfig first, then uncomment:
+      #   costs: +~2-4s pod boot, +~160Mi memory per pod
+      #   unchanged: NetworkPolicy/Route/WS/PVC, operator exec for the idler
+      # runtimeClassName: kata
+      containers:
+        # ── 1. browser front: OIDC validation (Keycloak federating AD) ──
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.6.0
+          args:
+            - --provider=oidc
+            - --oidc-issuer-url=https://keycloak.apps.example.com/realms/dsh
+            - --client-id=dsh-oauth2-proxy
+            - --client-secret-file=/etc/oauth2-proxy/client-secret
+            - --cookie-secret-file=/etc/oauth2-proxy/cookie-secret
+            - --http-address=0.0.0.0:8080
+            - --upstream=http://127.0.0.1:3081   # idler in path -> dsh :3080
+            - --redirect-url=https://dsh-alice.apps.example.com/oauth2/callback
+            - --skip-provider-button=true
+            - --pass-host-header=true        # DSH's fence needs the browser Host
+            - --scope=openid
+            - --email-domain=*               # every authenticated AD user; tighten if wanted
+            - --cookie-secure=true           # external leg is HTTPS (Route)
+            - --cookie-samesite=lax
+            - --reverse-proxy=true
+            - --silence-ping-logging=true
+          ports:
+            - name: http
+              containerPort: 8080
+          env: []                            # secrets are file-mounted, not env
+          volumeMounts:
+            - name: sso
+              mountPath: /etc/oauth2-proxy
+              readOnly: true
+          readinessProbe:
+            httpGet: { path: /ping, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+
+        # ── 2. DSH itself: loopback listener, all state on the PVC ──
+        - name: dsh
+          image: registry.example.com/dsh/dsh-web:0.2.2
+          workingDir: /data/workspace        # agent's default working directory
+          ports:
+            - name: dsh
+              containerPort: 3080
+          env:
+            - name: DSH_TRUSTED_HOST
+              value: dsh-alice.apps.example.com
+            - name: DSH_HOME
+              value: /data/dsh
+            - name: DSH_TELEMETRY_MODE
+              value: DISABLED                # telemetry bypasses the proxy by design
+            - name: IDLER_STATE
+              value: /data/dsh/.idler-state  # on the PVC: "idle since" survives scale cycles
+            - name: DSH_KONG_MARKER          # NON-SECRET: nginx overwrites the header
+              value: local-sidecar-marker
+            # Optional: only if Kong's certificate chain uses your internal CA
+            # - name: NODE_EXTRA_CA_CERTS
+            #   value: /etc/pki/tls/cluster-ca.pem
+          volumeMounts:
+            - name: home                     # DSH_HOME: sessions, credentials, settings
+              mountPath: /data/dsh
+              subPath: dsh
+            - name: home                     # agent working directory
+              mountPath: /data/workspace
+              subPath: workspace
+            - name: bootstrap                # first-boot cordis.patch.yml
+              mountPath: /opt/dsh-bootstrap
+              readOnly: true
+          # No probes here: the listener is loopback-only; oauth2-proxy /ping
+          # is the pod's health signal. If dsh dies, oauth2-proxy 502s and
+          # readiness fails the pod.
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits:   { cpu: "2", memory: 4Gi }
+
+        # ── 3. egress sidecar: the ONLY path out of the pod ──
+        - name: egress
+          image: registry.example.com/dsh/egress:1.0
+          command: ["/bin/sh", "/mnt/conf/start.sh"]
+          env:
+            - name: KONG_UPSTREAM_HOST
+              value: kong.kong.svc.cluster.local:8443
+            # THE per-user credential. Deliberately only in this container:
+            # DSH never sees it (see deck slide 10).
+            - name: KONG_JWT
+              valueFrom:
+                secretKeyRef:
+                  name: dsh-egress-jwt-alice
+                  key: KONG_JWT
+          volumeMounts:
+            - name: egress-conf
+              mountPath: /mnt/conf
+              readOnly: true
+            # Only if Kong uses an internal CA:
+            # - name: cluster-ca
+            #   mountPath: /etc/pki/tls/cluster-ca.pem
+            #   subPath: cluster-ca.pem
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: pvc-dsh-alice
+        - name: sso
+          secret:
+            secretName: dsh-sso
+        - name: egress-conf
+          configMap:
+            name: dsh-egress-conf
+            defaultMode: 0440
+        # - name: cluster-ca
+        #   configMap:
+        #     name: cluster-ca-bundle
+        #     items: [{ key: ca.crt, path: cluster-ca.pem }]

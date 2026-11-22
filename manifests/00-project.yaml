@@ -1,0 +1,8 @@
+apiVersion: project.openshift.io/v1
+kind: Project
+metadata:
+  name: dsh-apps
+  labels:
+    purpose: dsh-per-user-web
+  annotations:
+    openshift.io/description: "DeepSeek Harness web pods, one per user"

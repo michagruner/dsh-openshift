@@ -1,0 +1,15 @@
+# Tool catalog: the gateway's authorization map (Git-versioned, ConfigMap).
+# Groups are AD groups (from the token's `groups` claim, re-checked against
+# introspection when enabled). An EMPTY groups list = every authenticated user.
+upstreams:
+  jira:
+    url: https://jira-mcp.internal.example.com/mcp
+    groups: [dsh-users-jira]
+    auth_env: JIRA            # -> UPSTREAM_JIRA_HEADERS env (gateway Secrets)
+  wiki:
+    url: https://wiki-mcp.internal.example.com/mcp
+    groups: []                # all authenticated users
+  sap:
+    url: https://sap-mcp.internal.example.com/mcp
+    groups: [dsh-users-sap]
+    auth_env: SAP

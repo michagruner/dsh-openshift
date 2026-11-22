@@ -1,0 +1,112 @@
+# ConfigMaps consumed by the user pod:
+#   egress-conf   -> squid.conf + nginx template (mounted into 'egress')
+#   dsh-bootstrap -> first-boot cordis.patch.yml (rendered into the PVC)
+# Console: Workloads -> ConfigMaps -> Create -> From YAML
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dsh-egress-conf
+  namespace: dsh-apps
+data:
+  squid.conf: |
+    http_port 3129
+    acl SSL_ports port 443
+    acl CONNECT method CONNECT
+    http_access deny !SSL_ports
+    http_access deny CONNECT !SSL_ports
+    acl kong dstdomain kong.kong.svc.cluster.local
+    # OPTIONAL relaxed variant (per-pod identity, not per-request):
+    # acl deepseek dstdomain .api.deepseek.com
+    # http_access allow deepseek
+    http_access allow kong
+    http_access deny all
+    cache deny all
+    icp_access deny all
+    htcp_access deny all
+    connect_timeout 30 seconds
+    read_timeout 15 minutes
+    cache_effective_user app
+    pid_filename /tmp/squid.pid
+    access_log /tmp/squid-access.log
+    cache_log /tmp/squid-cache.log
+    cache_store_log none
+    coredump_dir /tmp
+  nginx.conf.template: |
+    pid /tmp/nginx.pid;
+    error_log /tmp/nginx-error.log warn;
+    events {
+        worker_connections 256;
+    }
+    http {
+        access_log /tmp/nginx-access.log;
+        client_body_temp_path /tmp/nginx-body;
+        proxy_temp_path       /tmp/nginx-proxy;
+        server {
+            listen 3128;
+            # Forward EVERYTHING to the Kong DATA PLANE (JWT = identity, not a
+            # path capability — Kong's per-route plugins decide access, see
+            # HARDENING.md A2). Zero runtime DNS lookups: the literal hostname
+            # in proxy_pass is resolved once at config load.
+            # TLS trust: public CA -> delete the proxy_ssl_trusted_certificate /
+            # proxy_ssl_verify lines; cluster CA -> mount the CA volume
+            # (see the deployment's commented cluster-ca volume).
+            location / {
+                proxy_pass https://${KONG_UPSTREAM_HOST};
+                proxy_ssl_server_name on;
+                proxy_ssl_name ${KONG_UPSTREAM_HOST};
+                proxy_ssl_trusted_certificate /etc/pki/tls/cluster-ca.pem;
+                proxy_ssl_verify on;
+                proxy_ssl_protocols TLSv1.2 TLSv1.3;
+                proxy_set_header Host ${KONG_UPSTREAM_HOST};
+                proxy_set_header Authorization "Bearer ${KONG_JWT}";
+                proxy_http_version 1.1;
+                proxy_set_header Connection "";
+                proxy_buffering off;
+                proxy_read_timeout  600s;
+                proxy_send_timeout  600s;
+            }
+        }
+    }
+  start.sh: |
+    #!/bin/sh
+    set -eu
+    : "${KONG_UPSTREAM_HOST:?KONG_UPSTREAM_HOST required}"
+    : "${KONG_JWT:?KONG_JWT required}"
+    export KONG_UPSTREAM_HOST KONG_JWT
+    envsubst '${KONG_UPSTREAM_HOST} ${KONG_JWT}' \
+      < /mnt/conf/nginx.conf.template > /tmp/nginx.conf
+    nginx -t -c /tmp/nginx.conf
+    nginx -c /tmp/nginx.conf -g 'daemon off;' &
+    NGINX_PID=$!
+    trap 'kill "$NGINX_PID" 2>/dev/null || true' TERM
+    exec squid -N -f /mnt/conf/squid.conf
+
+---
+# First-boot DSH provider configuration. The entrypoint copies this into
+# $DSH_HOME/profiles/web/cordis.patch.yml when the PVC does not have one yet.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dsh-bootstrap
+  namespace: dsh-apps
+data:
+  cordis.patch.yml: |
+    # DSH profile patch — providers reach the egress sidecar, never the
+    # internet directly. apiKeyEnv holds a NON-SECRET marker: nginx replaces
+    # the Authorization header with the sidecar's JWT before Kong sees it.
+    - id: llm-pi-ai
+      config:
+        providers:
+          kong-openai:
+            api: openai-completions
+            baseURL: http://127.0.0.1:3128/llm/openai/v1
+            apiKeyEnv: DSH_KONG_MARKER
+            models:
+              - id: deepseek-chat
+              - id: deepseek-reasoner
+          kong-anthropic:
+            api: anthropic-messages
+            baseURL: http://127.0.0.1:3128/llm/anthropic/v1
+            apiKeyEnv: DSH_KONG_MARKER
+            models:
+              - id: claude-sonnet-4-5

@@ -1,0 +1,19 @@
+# Per-user PVC. RWO is enough: exactly one pod (one replica, strategy
+# Recreate) mounts it. Replace 'alice' per user.
+# Console: Storage -> PersistentVolumeClaims -> Create -> From YAML
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-dsh-alice
+  namespace: dsh-apps
+  labels:
+    dsh.user: alice
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+  # storageClassName: ocs-storagecluster-ceph-rbd   # your storage class; must support snapshots for backups
+  # Choose a class whose snapshots you back up — this volume holds ALL user
+  # state: session JSONL logs, credentials, settings, agent workspace.

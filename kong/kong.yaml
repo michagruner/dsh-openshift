@@ -1,0 +1,95 @@
+# Kong declarative configuration (DB-less: Kong 3.x).
+# Apply:  deck gateway apply -s kong/kong.yaml        (deck against Admin API)
+# or bake into the DataPlane:  KONG_DATABASE=off KONG_DECLARATIVE_CONFIG=/kong.yaml
+# or paste into Kong Manager's declarative editor.
+#
+# Design mapping (deck slides 9-12):
+#   DSH provider baseURL  http://127.0.0.1:3128/llm/openai/v1/...   (nginx sidecar)
+#     -> nginx forwards 1:1 with Authorization injected
+#     -> Kong route /llm/openai, strip_path=true -> upstream gets /v1/...
+#
+# WORKED EXAMPLE: OpenAI-compatible upstream (DeepSeek public API).
+# Repeat the service/route pair per protocol (anthropic, gemini, ...).
+_format_version: "3.0"
+_transform: true
+
+upstreams:
+  - name: llm-openai-upstream
+    targets:
+      - target: api.deepseek.com:443
+        weight: 100
+
+services:
+  - name: llm-openai
+    protocol: https
+    host: api.deepseek.com
+    port: 443
+    connect_timeout: 10000
+    read_timeout: 600000          # long model streams
+    write_timeout: 600000
+    retries: 0
+    routes:
+      - name: r-llm-openai
+        paths:
+          - /llm/openai
+        strip_path: true          # /llm/openai/v1/chat/completions -> /v1/chat/completions
+        protocols: [https]
+    plugins:
+      - name: jwt                 # Kong OSS per-request JWT validation (variant 1)
+        config:
+          key_claim_name: kid
+          claims_to_verify:
+            - signature
+            - exp
+          # anonymous: leave unset — unauthenticated requests MUST fail
+
+  # ── Example: internal API behind Kong, same pattern ─────────────────────
+  - name: internal-api
+    protocol: https
+    host: internal-api.example.com
+    port: 443
+    routes:
+      - name: r-internal-api
+        paths:
+          - /llm/internal
+        strip_path: true
+
+# ── Consumers: one per user; the portal creates these at provisioning ─────
+# JWT credentials (variant 1, Kong OSS 'jwt' plugin): the realm's RS256 public
+# key, with 'key' matching the token's kid header.
+consumers:
+  - username: dsh-alice
+    custom_id: alice
+    jwt_secrets:
+      - key: dsh-realm-key-1        # == kid header of the egress token
+        algorithm: RS256
+        rsa_public_key: |
+          -----BEGIN PUBLIC KEY-----
+          REPLACE-WITH-KEYCLOAK-REALM-RS256-PUBLIC-KEY
+          -----END PUBLIC KEY-----
+  - username: dsh-bob
+    custom_id: bob
+
+# Per-user quotas (deck slide 12: per-user spend limits).
+# OSS 'rate-limiting' is global; per-consumer quotas use the Enterprise
+# 'rate-limiting-advanced' or an 'acl' + tiering pattern. Example (Enterprise):
+# plugins:
+#   - name: rate-limiting-advanced
+#     consumer: dsh-alice
+#     config:
+#       limit: [1000]
+#       window_size: [3600]
+#       limit_by: credential
+#
+# ── Variant 2 (Kong Enterprise): OpenID Connect plugin instead of jwt ─────
+# Replace the route's jwt plugin with:
+# plugins:
+#   - name: openid-connect
+#     route: r-llm-openai
+#     config:
+#       auth_methods: [bearer]
+#       issuer: https://keycloak.apps.example.com/realms/dsh/.well-known/openid-configuration
+#       client_id: [kong-introspect]        # client used for introspection
+#       client_secret: [...]
+#       verify_parameters: true
+#       # identity claims then appear in Kong logs (preferred_username from AD)

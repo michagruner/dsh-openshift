@@ -1,0 +1,50 @@
+/* Korporate-styled: dark blue on white, quiet gray accents, generous whitespace.
+   Own branding only — use only trademarks you own or have licensed. */
+:root {
+  --brand-blue: #004c91;
+  --brand-blue-dark: #002c54;
+  --brand-light: #e8eff6;
+  --brand-gray: #f4f5f6;
+  --text: #1a1a1a;
+  --muted: #5a6472;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, "Liberation Sans", sans-serif;
+  color: var(--text);
+  background: var(--brand-gray);
+}
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  background: var(--brand-blue); color: #fff;
+  padding: 0.9rem 2rem;
+}
+.wordmark { font-size: 1.35rem; font-weight: 700; letter-spacing: 0.02em; }
+.topbar nav a {
+  color: #dce8f5; text-decoration: none; margin-left: 1.4rem; font-size: 0.95rem;
+}
+.topbar nav a:hover { color: #fff; text-decoration: underline; }
+main { max-width: 62rem; margin: 0 auto; padding: 2.2rem 1.4rem 3rem; }
+.hero { margin-bottom: 1.8rem; }
+.hero h1 { font-size: 1.9rem; color: var(--brand-blue-dark); margin: 0 0 0.4rem; }
+.hero p { color: var(--muted); margin: 0; max-width: 42rem; }
+.tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1.2rem;
+}
+.tile {
+  display: block; background: #fff; border: 1px solid #dde3ea;
+  border-top: 4px solid var(--brand-blue);
+  padding: 1.2rem 1.3rem 1.4rem; text-decoration: none; color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 30, 60, 0.06);
+}
+a.tile:hover { border-color: var(--brand-blue); box-shadow: 0 3px 10px rgba(0, 76, 145, 0.18); }
+.tile h2 { font-size: 1.12rem; color: var(--brand-blue); margin: 0 0 0.5rem; }
+.tile p, .tile li { font-size: 0.93rem; line-height: 1.55; color: var(--muted); }
+.tile ul { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+.tile.muted { border-top-color: #9db4c9; }
+footer {
+  text-align: center; color: var(--muted); font-size: 0.82rem;
+  padding: 1.4rem; border-top: 1px solid #dde3ea;
+}

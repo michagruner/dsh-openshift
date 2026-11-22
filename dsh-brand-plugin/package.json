@@ -1,0 +1,20 @@
+{
+  "name": "@local/dsh-theme-brand",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Brand skin for the DSH web GUI: palette overrides, fonts, brand logo and name in the hero and sidebar brand slots.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "icon.svg", "docs"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-theme"]
+    }
+  }
+}
