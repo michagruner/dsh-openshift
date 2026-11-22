@@ -1,74 +1,79 @@
-# DSH on OpenShift — the full recipe
+# DSH on OpenShift — scalable deployment recipe
 
-A concrete, deployable recipe for running [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) (DSH) on OpenShift with:
+A concrete recipe for running [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) on OpenShift at organisation scale:
 
-- **AD/OIDC login** on a portal → per-user pod → **PVC-persisted sessions** → **Kong-only egress** with per-user identity attribution
+- **DshUser CRD + operator** for per-user provisioning (GitOps-friendly)
 - **Scale-to-zero**: no running pod by default, spin-up on login, down after idle
-- **All APIs through Kong**: LLMs, MCP servers, internal company services — per-request identity, quotas, audit
-- An optional **brand skin** (palette, fonts, logo, name) via a DSH client plugin
-- Production scaling: **DshUser CRD + operator + GitOps**, network policies, hardening review
-
-## Start here
-
-| Doc | What it covers |
-|---|---|
-| [README.md](README.md) | Component map + apply order |
-| [SIMPLIFY.md](SIMPLIFY.md) | Felt-startup levers, Kata runtime, OpenShift-native simplifications, dynamic model list via Kong |
-| [HARDENING.md](HARDENING.md) | Security review: what to delete, what to harden, honest residual risks |
-| [kong/ALL-APIS-THROUGH-KONG.md](kong/ALL-APIS-THROUGH-KONG.md) | Routing all APIs through Kong + the configurability table |
-| [kong/API-CATALOG.md](kong/API-CATALOG.md) | How DSH learns its per-user API surface |
-| [kong/SCALE-1000-USERS.md](kong/SCALE-1000-USERS.md) | Kong at organisation scale (1000 users) |
-| [scale/README-scaling.md](scale/README-scaling.md) | DshUser CRD, operator, GitOps — the control plane |
-| [scale/idle-lifecycle.md](scale/idle-lifecycle.md) | Scale-to-zero lifecycle design |
-| [scale/ONE-GROUP-RECIPE.md](scale/ONE-GROUP-RECIPE.md) | One AD group → portal login → per-user pod |
-| [kong/OPTION-B-MCP-GATEWAY.md](kong/OPTION-B-MCP-GATEWAY.md) | Identity-filtering MCP gateway behind Kong |
+- **Kong-only egress** with per-user identity, quotas and audit
+- **AD/OIDC login** via portal + oauth2-proxy sidecar
+- **PVC persistence** — sessions, credentials and settings survive restarts
 
 ## Architecture
 
 ```
-Browser ──HTTPS──▶ OpenShift Route (TLS edge)
-                      │
-                      ▼
-        ┌─────────── User pod (1 per user) ────────────┐
-        │ oauth2-proxy  →  idler  →  dsh (loopback)    │
-        │   (AD/OIDC)      (activity)   (web GUI)       │
-        │ egress sidecar (nginx→Kong, squid allowlist) │
-        └──────────────┬───────────────────────────────┘
-                       │ NetworkPolicy: only Kong + DNS
-                       ▼
-                    Kong (JWT validation, per-user quotas)
-                       ▼
-              LLM APIs / MCP / company services
+Git (DshUser CRs) ─▶ ArgoCD ─▶ Operator ─▶ per-user objects
+                                                │
+Browser ─▶ Portal ─▶ OpenShift Route ─▶ User pod
+                                    ┌────────────────────────┐
+                                    │ oauth2-proxy → dsh     │
+                                    │ egress sidecar → Kong │
+                                    │ PVC: sessions + config │
+                                    └──────────┬─────────────┘
+                                               │ only Kong + DNS
+                                               ▼
+                                          Kong gateway
+                                    (JWT, quotas, audit)
+                                               ▼
+                                    LLM APIs / MCP / services
 ```
 
-## Layout
+## Apply order
 
-```
-├── manifests/          OpenShift YAML (namespace → secrets → PVC → pod → netpol → route)
-├── dsh-image/           DSH container (Dockerfile, entrypoint, idler)
-├── dsh-board-image/    Board-work image (+ LibreOffice, fonts, python-pptx)
-├── dsh-brand-plugin/    Brand skin plugin (palette, fonts, logo, name slots)
-├── egress-image/       Egress sidecar (nginx + squid)
-├── brand-web/          Corporate-styled landing page (portal front)
-├── kong/               Kong declarative config + scaling docs + MCP gateway
-├── portal/             Portal app (OIDC login, provisioning, launch-token handoff)
-├── idp/                Keycloak setup (clients, per-user egress credentials)
-├── mcp-gateway/        Identity-filtering MCP gateway (Option B)
-├── scale/              DshUser CRD, operator, GitOps, lifecycle
-├── dsh-config/         DSH provider configuration reference
-├── verify/             Acceptance tests
-├── SIMPLIFY.md         Simplifications & decisions
-└── HARDENING.md        Security review & residual risks
-```
+1. **Namespace**: `manifests/00-project.yaml`
+2. **Keycloak**: run `idp/keycloak-setup.sh` (realm, clients, per-user egress credentials)
+3. **Secrets + ConfigMaps**: `manifests/01-secret-dsh-sso.yaml` through `manifests/03-configmaps.yaml`
+4. **Kong**: apply `kong/kong-scale-1000-users.yaml` (one shared validation credential + per-user consumers for quotas)
+5. **CRD**: `scale/dshuser-crd.yaml`
+6. **Operator**: build/push its image, deploy it (reconciles DshUser CRs → PVC, Secret, Deployment, Service, Route, Kong consumers)
+7. **Portal**: `portal/deployment.yaml` + `portal/rbac.yaml` + `portal/route.yaml`
+8. **NetworkPolicies**: `manifests/07-networkpolicies.yaml`
+9. **GitOps**: `scale/argocd-applicationset.yaml` to sync DshUser CRs from Git
+
+## What each file is for
+
+| File | Purpose |
+|---|---|
+| `scale/dshuser-crd.yaml` | The DshUser CRD — one YAML file per user is the whole onboarding |
+| `scale/operator.py` | kopf-based operator: reconciles CRs → all per-user objects |
+| `scale/argocd-applicationset.yaml` | GitOps: pick up every DshUser CR from Git |
+| `scale/idle-lifecycle.md` | Scale-to-zero design: ownership rules, activity signal, races |
+| `scale/ONE-GROUP-RECIPE.md` | One AD group → portal login → per-user pod, uniform quota |
+| `scale/README-scaling.md` | Scaling overview: layers, namespace topology, migration path |
+| `manifests/*.yaml` | Per-user object templates (what the operator creates) |
+| `dsh-image/` | DSH container image (Dockerfile, entrypoint, idler) |
+| `egress-image/` | Egress sidecar (nginx→Kong with JWT injection, squid allowlist) |
+| `kong/kong-scale-1000-users.yaml` | Kong at 1000 users: one shared credential, claim-based identity |
+| `kong/kong.yaml` | Kong worked example (2 users, per-consumer credentials) |
+| `kong/SCALE-1000-USERS.md` | What changes at organisation scale |
+| `kong/ALL-APIS-THROUGH-KONG.md` | Routing all APIs through Kong + configurability table |
+| `kong/dsh-quota-plugin/` | OSS Kong per-user quota plugin (Redis counters keyed by claim) |
+| `portal/portal.py` | OIDC login, lazy DshUser CR creation, launch-token handoff |
+| `portal/rbac.yaml` | Portal ServiceAccount — the ONLY component with K8s API verbs |
+| `idp/keycloak-setup.sh` | Keycloak realm + clients (oauth2-proxy, portal, per-user egress) |
+| `dsh-config/cordis.patch.yml` | DSH provider config: all endpoints through the egress sidecar |
+| `HARDENING.md` | Security review: what to delete, what to harden, residual risks |
+
+## Key design decisions
+
+- **The operator owns provisioning**; the portal only stamps `lastSeenAt` and scales up from zero.
+- **Kong validates everyone with one shared credential** (realm key); per-user identity comes from token claims.
+- **The egress sidecar is the only path out** — nginx injects the JWT for reverse-proxied APIs; squid allowlists CONNECT for generic fetch.
+- **NetworkPolicy, not the app, is the real boundary** — model-written scripts get no proxy variables by design.
+- **PVCs are never owner-referenced** — deleting a user preserves their session history.
 
 ## Prerequisites
 
-- OpenShift 4.x cluster with OVN-Kubernetes (NetworkPolicy, EgressFirewall)
-- Kong (OSS or Enterprise) installed
-- Keycloak (or OpenShift built-in OAuth with AD LDAP federation)
+- OpenShift 4.x with OVN-Kubernetes
+- Kong (OSS or Enterprise)
+- Keycloak with AD LDAP federation
 - A container registry for the images
-
-## License
-
-Use at your own risk. All branding placeholders are deliberately neutral —
-replace with your own assets. Only use trademarks you own or have licensed.
