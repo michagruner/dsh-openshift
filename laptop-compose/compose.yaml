@@ -1,0 +1,109 @@
+name: dsh-laptop
+
+services:
+  # One-shot permission setup for the two named volumes. The DSH image runs as
+  # UID/GID 1001; an otherwise-empty Docker volume is initially root-owned.
+  init:
+    build:
+      context: ../dsh-image
+      args:
+        DSH_VERSION: ${DSH_VERSION:-0.2.2-rc.3}
+    image: ${DSH_IMAGE:-dsh-web-laptop:local}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mkdir -p /data/dsh/profiles/web /data/workspace
+        chown 1001:1001 /data/dsh /data/dsh/profiles /data/dsh/profiles/web /data/workspace
+    volumes:
+      - dsh-home:/data/dsh
+      - workspace:/data/workspace
+    restart: "no"
+
+  dsh:
+    build:
+      context: ../dsh-image
+      args:
+        DSH_VERSION: ${DSH_VERSION:-0.2.2-rc.3}
+    image: ${DSH_IMAGE:-dsh-web-laptop:local}
+    user: "1001:1001"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    # The production entrypoint binds loopback for its in-pod oauth2-proxy.
+    # Docker port publishing needs a concrete container address instead; DSH
+    # rejects wildcard binds, so the laptop entrypoint selects one interface IP.
+    entrypoint: ["/bin/sh", "/opt/dsh-laptop/entrypoint.sh"]
+    working_dir: /data/workspace
+    environment:
+      HOME: /data/dsh
+      DSH_HOME: /data/dsh
+      DSH_TELEMETRY_MODE: DISABLED
+      # Must be exactly the authority used in the browser, including a
+      # non-default port. Keep this in sync with DSH_HOST_PORT.
+      DSH_TRUSTED_HOST: ${DSH_TRUSTED_HOST:-localhost:3080}
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://host.docker.internal:8000/v1}
+      VLLM_API_KEY: ${VLLM_API_KEY:-local-vllm-key}
+      VLLM_MODEL: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      VLLM_MODEL_NAME: ${VLLM_MODEL_NAME:-}
+      VLLM_CONTEXT_WINDOW: ${VLLM_CONTEXT_WINDOW:-32768}
+      VLLM_MAX_TOKENS: ${VLLM_MAX_TOKENS:-8192}
+      VLLM_TIMEOUT_MS: ${VLLM_TIMEOUT_MS:-600000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Laptop-only by default. Do not broaden this without adding TLS and an
+      # authentication design appropriate for remote users.
+      - "127.0.0.1:${DSH_HOST_PORT:-3080}:3080"
+    volumes:
+      - dsh-home:/data/dsh
+      - workspace:/data/workspace
+      - ./entrypoint.sh:/opt/dsh-laptop/entrypoint.sh:ro
+      - ./render-config.js:/opt/dsh-laptop/render-config.js:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional: run vLLM beside DSH instead of using an existing server.
+  # Requires the NVIDIA Container Toolkit and a compatible GPU/image.
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    profiles: ["vllm"]
+    command:
+      - --model
+      - ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --api-key
+      - ${VLLM_API_KEY:-local-vllm-key}
+      - --max-model-len
+      - ${VLLM_CONTEXT_WINDOW:-32768}
+    ports:
+      - "127.0.0.1:${VLLM_HOST_PORT:-8000}:8000"
+    volumes:
+      - vllm-cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${VLLM_GPU_COUNT:-all}
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  dsh-home:
+  workspace:
+  vllm-cache:

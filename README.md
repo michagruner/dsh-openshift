@@ -8,6 +8,13 @@ A concrete recipe for running [DeepSeek Harness](https://github.com/deepseek-ai/
 - **AD/OIDC login** via portal + oauth2-proxy sidecar
 - **PVC persistence** — sessions, credentials and settings survive restarts
 
+## Laptop / local vLLM
+
+For a standalone Docker Compose deployment without OpenShift, Keycloak, or Kong,
+see [laptop-compose/README.md](laptop-compose/README.md). It starts the same DSH
+web image with persistent home/workspace volumes and an OpenAI-compatible vLLM
+route, using DSH's built-in launch-token authentication on host loopback.
+
 ## Architecture
 
 ```
@@ -61,6 +68,7 @@ Browser ─▶ Portal ─▶ OpenShift Route ─▶ User pod
 | `portal/rbac.yaml` | Portal ServiceAccount — the ONLY component with K8s API verbs |
 | `idp/keycloak-setup.sh` | Keycloak realm + clients (oauth2-proxy, portal, per-user egress) |
 | `dsh-config/cordis.patch.yml` | DSH provider config: all endpoints through the egress sidecar |
+| `laptop-compose/` | Standalone local DSH + OpenAI-compatible vLLM example |
 | `HARDENING.md` | Security review: what to delete, what to harden, residual risks |
 
 ## Key design decisions

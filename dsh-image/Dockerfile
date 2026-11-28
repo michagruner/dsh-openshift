@@ -5,13 +5,15 @@
 #   podman push  registry.example.com/dsh/dsh-web:0.2.2
 #
 # Then set the image in manifests/05-deployment.yaml.
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 
 ARG DSH_VERSION=0.2.2-rc.3
 
 # DSH is distributed as an npm package; install the exact running version.
-RUN npm install -g "https://github.com/deepseek-ai/DeepSeek-Harness/-/archive/${DSH_VERSION}.tar.gz" \
-      || npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" \
+# DSH 0.2.2 requires Node >=24.9.0, hence the Node 24 base image.
+RUN npm install -g \
+      --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs \
+      "@deepseek-ai/dsh@${DSH_VERSION}" \
   && dsh --version
 
 COPY entrypoint.sh /entrypoint.sh
