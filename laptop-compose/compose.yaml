@@ -50,6 +50,9 @@ services:
       VLLM_CONTEXT_WINDOW: ${VLLM_CONTEXT_WINDOW:-32768}
       VLLM_MAX_TOKENS: ${VLLM_MAX_TOKENS:-8192}
       VLLM_TIMEOUT_MS: ${VLLM_TIMEOUT_MS:-600000}
+      # Optional PEM trust bundle for an HTTPS vLLM endpoint with a private CA.
+      # Node reads this once at process startup; leave empty for default CAs.
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -61,6 +64,8 @@ services:
       - workspace:/data/workspace
       - ./entrypoint.sh:/opt/dsh-laptop/entrypoint.sh:ro
       - ./render-config.js:/opt/dsh-laptop/render-config.js:ro
+      # Place an optional root-ca.pem here; never mount the CA private key.
+      - ./certs:/etc/dsh/certs:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:

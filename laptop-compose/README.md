@@ -43,6 +43,7 @@ Edit `.env`:
 | `VLLM_CONTEXT_WINDOW` | Must not exceed vLLM's `--max-model-len` |
 | `VLLM_MAX_TOKENS` | Output capability DSH assumes for the model |
 | `VLLM_TIMEOUT_MS` | Request and stream-idle timeout |
+| `NODE_EXTRA_CA_CERTS` | Optional container path to a PEM CA bundle for HTTPS vLLM |
 
 If you change `DSH_HOST_PORT`, change `DSH_TRUSTED_HOST` to match, for example:
 
@@ -77,6 +78,37 @@ container below. Docker Desktop commonly reaches a host-loopback server through
 
 The model must support tool calling if you want DSH's agent to use tools. A
 text-only or non-tool-calling model can still answer ordinary chat prompts.
+
+### HTTPS vLLM with a private or self-signed CA
+
+Copy the CA certificate—not its private key—into the read-only `certs` mount:
+
+```sh
+mkdir -p certs
+cp /path/to/root-ca.pem certs/root-ca.pem
+chmod 0644 certs/root-ca.pem
+```
+
+Set `.env`:
+
+```dotenv
+VLLM_BASE_URL=https://host.docker.internal:8000/v1
+NODE_EXTRA_CA_CERTS=/etc/dsh/certs/root-ca.pem
+```
+
+Recreate DSH so Node reads the additional trust anchors at process startup:
+
+```sh
+docker compose up -d --force-recreate dsh
+```
+
+Then run the container-side `/v1/models` check below. The PEM must contain the
+CA certificate, and the hostname/IP in `VLLM_BASE_URL` must match a Subject
+Alternative Name in vLLM's server certificate. A trusted CA does not disable
+hostname verification. See [certs/README.md](certs/README.md) for the short version.
+
+Do **not** use `NODE_TLS_REJECT_UNAUTHORIZED=0`; it disables certificate
+verification for every HTTPS request made by DSH.
 
 ## 3. Start DSH
 
@@ -264,6 +296,9 @@ For the production topology, return to [the scalable OpenShift recipe](../README
   OpenAI-compatible server.
 - A separate auth check verified that the same launch token is accepted twice
   during one DSH process lifetime and mints distinct signed session cookies.
+- A temporary HTTPS vLLM mock failed with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`
+  without the CA and succeeded through DSH with the mounted
+  `NODE_EXTRA_CA_CERTS` bundle.
 
 The optional GPU-backed vLLM service was configuration-checked but not started;
 that requires a compatible NVIDIA GPU and container runtime.

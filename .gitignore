@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 .env
 node_modules/
+
+# Local CA material belongs to the developer's machine, not the repository.
+laptop-compose/certs/*.pem
+laptop-compose/certs/*.crt
+laptop-compose/certs/*.cer
