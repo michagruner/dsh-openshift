@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "vLLM quota provider",
+    "description": "Adds an OpenAI-compatible vLLM provider to DSH and displays per-user request and token quotas for 5-hour, weekly, and monthly windows. The vLLM quota card opens the detailed quota panel; quota status is read through the configured usageUrl.",
+    "detail": "docs/DETAIL.md"
+  }
+}

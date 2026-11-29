@@ -34,9 +34,10 @@ metadata:
 spec:
   displayName: Alice Example
   storageSize: 20Gi
-  quotaPerHour: 5000                # LLM calls/hour (Kong quota plugin)
   suspended: false                  # true -> operator scales to 0 replicas
   routeHost: dsh-alice.apps.example.com
+  ownerEmail: alice@example.com     # exact oauth2-proxy Route allowlist
+  ownerSubject: REPLACE-WITH-OIDC-SUBJECT
 ```
 
 ~1000 users ≈ 9 objects each (CR, PVC, Secret, Deployment, Service, Route,
@@ -70,11 +71,9 @@ A kopf-based reconciler watches DshUser CRs and ensures, per user:
   `manifests/05-06-08*.yaml`, parameterized by the CR; `suspended: true`
   scales to 0 instead of deleting. Owner-referenced: removing the CR
   garbage-collects the pod objects (after PVC archival).
-- **Kong objects** — with the **Kong Ingress Controller (KIC)** this is just
-  two more CRs (`KongConsumer` + `KongPlugin`), so the operator stays inside
-  Kubernetes and there is **no Admin API and no declarative YAML file left**:
-  per-user consumers for quota binding are created only for users with
-  `quotaPerHour` set, and the shared realm-key consumer exists exactly once.
+- **Quota** — uniform request/token limits are configured once in Kong + Redis;
+  the operator creates no per-user quota objects. The legacy `quotaPerHour`
+  field is ignored by this recipe.
 
 Reconciliation is what makes it scale-safe: pod deleted → recreated; PVC
 missing → flagged; someone hand-tweaked the Deployment in the console →

@@ -59,6 +59,7 @@ data:
                 proxy_ssl_protocols TLSv1.2 TLSv1.3;
                 proxy_set_header Host ${KONG_UPSTREAM_HOST};
                 proxy_set_header Authorization "Bearer ${KONG_JWT}";
+                proxy_set_header Accept-Encoding identity;
                 proxy_http_version 1.1;
                 proxy_set_header Connection "";
                 proxy_buffering off;
@@ -110,3 +111,31 @@ data:
             apiKeyEnv: DSH_KONG_MARKER
             models:
               - id: claude-sonnet-4-5
+  vllm.patch.yml: |
+    # Applied after the PVC profile on every start; keep in sync with
+    # dsh-image/vllm.patch.yml. Quota policy itself lives in Kong + Redis.
+    - id: "@local/dsh-opencode-vllm"
+      config:
+        apiKeyEnv: DSH_KONG_MARKER
+        allowCustomEndpoints: true
+        goEnabled: true
+        consoleEnabled: false
+        goApiBase: http://127.0.0.1:3128/llm/vllm
+        goZenBase: http://127.0.0.1:3128/llm/vllm/v1
+        usageUrl: http://127.0.0.1:3128/dsh/quota/usage
+        usageDisplay: always
+        usageRefreshMs: 30000
+        visibleModels: [Qwen/Qwen3.8-27B]
+        filterModelsByPlan: false
+        modelTransports:
+          Qwen/Qwen3.8-27B: openai-chat
+        contextWindowOverrides:
+          Qwen/Qwen3.8-27B: 262144
+        maxOutputTokensOverrides:
+          Qwen/Qwen3.8-27B: 8192
+        accounts: []
+        autoSwitch: false
+        stickySession: false
+        quotaFallbackModel: ""
+        requestTimeoutMs: 600000
+        streamIdleTimeoutMs: 600000

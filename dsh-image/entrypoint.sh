@@ -34,11 +34,17 @@ node /opt/dsh-idler/idler.js &
 IDLER_PID=$!
 trap 'kill "$IDLER_PID" 2>/dev/null || true' TERM
 
-exec dsh --profile web --no-open \
+set -- dsh --profile web --no-open \
   --host 127.0.0.1 \
   --port "${DSH_PORT:-3080}" \
   --trusted-host "$DSH_TRUSTED_HOST" \
   --public-url "https://${DSH_TRUSTED_HOST}/"
+if [ -f /opt/dsh-bootstrap/vllm.patch.yml ]; then
+  # Managed overlay: quota endpoint, branding and transport policy are not
+  # user-editable, while unrelated PVC settings remain intact.
+  set -- "$@" --patch /opt/dsh-bootstrap/vllm.patch.yml
+fi
+exec "$@"
 # Notes:
 # - Startup prints the launch-token URL ('dsh web: https://...?token=...').
 #   The portal reads it from the pod log on every start — a restart mints a

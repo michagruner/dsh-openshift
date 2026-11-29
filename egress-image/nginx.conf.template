@@ -46,6 +46,8 @@ http {
             # has to exist inside the dsh container.
             proxy_set_header Host ${KONG_UPSTREAM_HOST};
             proxy_set_header Authorization "Bearer ${KONG_JWT}";
+            # The quota plugin parses uncompressed SSE usage chunks.
+            proxy_set_header Accept-Encoding identity;
 
             # Model calls are long-lived SSE streams.
             proxy_http_version 1.1;

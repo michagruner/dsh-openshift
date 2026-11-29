@@ -1,0 +1,13 @@
+node_modules/
+lib/
+coverage/
+.commandcode/
+.tmp/
+.research/
+*.tsbuildinfo
+*.log
+*.tgz
+.env
+.env.*
+.worktrees/
+pnpm-lock.yaml

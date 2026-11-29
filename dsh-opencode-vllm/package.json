@@ -1,0 +1,141 @@
+{
+  "name": "@local/dsh-opencode-vllm",
+  "version": "0.5.46-vllm.1",
+  "description": "vLLM OpenAI-compatible provider with per-user request and token quota display for DeepSeek Harness.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "!lib/**/*.map",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh.md",
+    "README.ru.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "media/visual-verification.png"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GooDAnDReaDY/dsh-opencode-provider.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GooDAnDReaDY/dsh-opencode-provider/issues"
+  },
+  "homepage": "https://github.com/GooDAnDReaDY/dsh-opencode-provider#readme",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.1-rc.2": "compatible",
+        "0.2.1-rc.3": "compatible",
+        "0.2.1-rc.4": "compatible",
+        "0.2.1-rc.5": "compatible",
+        "0.2.2-rc.1": "compatible",
+        "0.2.2-rc.2": "compatible",
+        "0.2.2-rc.3": "compatible"
+      },
+      "dsh": ">=0.2.1-rc.2 <0.2.3-0"
+    }
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.1-rc.2 <0.2.3-0"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepare": "tsdown 1>&2",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"tests/*.test.ts\" \"tests/*.test.tsx\"",
+    "check": "npm run typecheck && npm test && npm run build && node scripts/smoke-client.mjs && npm run pack:check",
+    "release": "npm run check && npm pack --pack-destination /tmp",
+    "sync:models": "node scripts/sync-models.mjs",
+    "test:engine": "node scripts/test-engines.mjs",
+    "pack:check": "node scripts/pack-check.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "opencode",
+    "opencode-go",
+    "llm-provider"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.5 <5",
+    "@deepseek-ai/dsh-attachment": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-client-locale": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.1-rc.2 <0.2.3-0",
+    "@deepseek-ai/dsh-commands": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-credentials": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-host-webserver": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-launch-environment": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-llm": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/dsh-settings": ">=0.2.1-rc.2 <0.2.3-0 || >=0.2.2-0 <0.2.3-0",
+    "@deepseek-ai/schemastery": ">=3.18.5 <4",
+    "react": "^18.2.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-attachment": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-locale": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-commands": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-settings": "0.2.2-rc.1",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.0",
+    "@types/semver": "^7.8.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "semver": "^7.8.6",
+    "tsdown": "^0.22.2",
+    "tsx": "^4.23.12",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "undici": "^7.30.0"
+  }
+}

@@ -65,24 +65,59 @@ def k8s_clients():
     return (k8s.CoreV1Api(), k8s.AppsV1Api(), k8s.CustomObjectsApi())
 
 
-def session_cookie(resp: RedirectResponse, user: str) -> RedirectResponse:
-    resp.set_cookie("portal_session", _serializer.dumps(user),
-                    max_age=SESSION_TTL, httponly=True, secure=True,
-                    samesite="lax", path="/")
+def session_cookie(resp: RedirectResponse, user: str, email: str, subject: str) -> RedirectResponse:
+    resp.set_cookie("portal_session", _serializer.dumps(
+        {"user": user, "email": email, "subject": subject}),
+        max_age=SESSION_TTL, httponly=True, secure=True,
+        samesite="lax", path="/")
     return resp
 
 
-def current_user(request: Request) -> str | None:
+def current_identity(request: Request) -> dict | None:
     token = request.cookies.get("portal_session")
     if not token:
         return None
     try:
-        return _serializer.loads(token, max_age=SESSION_TTL)
+        value = _serializer.loads(token, max_age=SESSION_TTL)
+        return value if isinstance(value, dict) else None
     except Exception:
         return None
 
 
-def launch_token_url(user: str, timeout_s: int = 90) -> str:
+def current_user(request: Request) -> str | None:
+    identity = current_identity(request)
+    return identity.get("user") if identity else None
+
+
+def workspace_key(username: str, subject: str, email: str) -> str:
+    """DNS-safe key; add a stable subject hash only on an ownership collision."""
+    from kubernetes import client as k8s
+    from kubernetes import config as k8s_config
+    base = re.sub(r"[^a-z0-9-]+", "-", username.split("@")[0].lower()).strip("-")[:48] or "user"
+    candidate = base
+    try:
+        k8s_config.load_incluster_config()
+        custom = k8s.CustomObjectsApi()
+        existing = custom.get_namespaced_custom_object(
+            "dsh.example.com", "v1", NAMESPACE, "dshusers", candidate)
+        spec = existing.get("spec", {})
+        owner_subject, owner_email = spec.get("ownerSubject"), spec.get("ownerEmail")
+        collision = ((owner_subject and owner_subject != subject)
+                     or (owner_email and owner_email.lower() != email.lower())
+                     or not (owner_subject or owner_email))
+        if collision:
+            digest = hashlib.sha256(subject.encode()).hexdigest()[:10]
+            candidate = f"{base}-{digest}"
+    except k8s.ApiException as e:
+        if e.status != 404:
+            raise
+    except k8s_config.ConfigException:
+        pass
+    return candidate
+
+
+def launch_token_url(user: str, owner_email: str, owner_subject: str,
+                     timeout_s: int = 90) -> str:
     """Scale the user's Deployment up, then extract the printed startup URL.
 
     This is the spin-up-on-login step of the idle lifecycle
@@ -106,7 +141,14 @@ def launch_token_url(user: str, timeout_s: int = 90) -> str:
             "dsh.example.com", "v1", NAMESPACE, "dshusers",
             {"apiVersion": "dsh.example.com/v1", "kind": "DshUser",
              "metadata": {"name": user, "namespace": NAMESPACE},
-             "spec": {"routeHost": DSH_ROUTE_TEMPLATE.format(user=user)}})
+             "spec": {"routeHost": DSH_ROUTE_TEMPLATE.format(user=user),
+                      "ownerEmail": owner_email, "ownerSubject": owner_subject}})
+    else:
+        # Repair older CRs before waking the pod; the operator fails closed if
+        # ownerEmail is absent because it drives the Route allowlist.
+        custom.patch_namespaced_custom_object(
+            "dsh.example.com", "v1", NAMESPACE, "dshusers", user,
+            {"spec": {"ownerEmail": owner_email, "ownerSubject": owner_subject}})
     # Stamp lastSeenAt — the operator's warm pool ranks users by it
     # (scale/idle-lifecycle.md, "Warm pool"). Cheapest cross-user signal.
     custom.patch_namespaced_custom_object_status(
@@ -190,20 +232,23 @@ def callback(request: Request, code: str = "", state: str = ""):
     claims = id_token.split(".")[1]
     claims += "=" * (-len(claims) % 4)
     import json
-    username = json.loads(base64.urlsafe_b64decode(claims))["preferred_username"]
-    slug = username.split("@")[0].lower().replace(".", "-")
+    payload = json.loads(base64.urlsafe_b64decode(claims))
+    username = payload["preferred_username"]
+    email = payload.get("email") or username
+    subject = payload["sub"]
+    user = workspace_key(username, subject, email)
     resp = RedirectResponse("/", status_code=302)
-    return session_cookie(resp, slug)
+    return session_cookie(resp, user, email, subject)
 
 
 @app.get("/dsh")
 def dsh(request: Request):
-    user = current_user(request)
-    if not user:
+    identity = current_identity(request)
+    if not identity:
         return RedirectResponse("/login")
     # Re-read the log EVERY time: a pod restart mints a fresh launch token.
     try:
-        url = launch_token_url(user)
+        url = launch_token_url(identity["user"], identity["email"], identity["subject"])
     except PermissionError:
         return HTMLResponse("Workspace suspended — contact your administrator.",
                             status_code=403)

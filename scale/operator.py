@@ -25,7 +25,7 @@ import kubernetes
 import yaml
 
 GROUP, VERSION, PLURAL = "dsh.example.com", "v1", "dshusers"
-DSH_IMAGE = os.environ.get("DSH_IMAGE", "registry.example.com/dsh/dsh-web:0.2.2")
+DSH_IMAGE = os.environ.get("DSH_IMAGE", "registry.example.com/dsh/dsh-web:0.2.2-vllm.1")
 EGRESS_IMAGE = os.environ.get("EGRESS_IMAGE", "registry.example.com/dsh/egress:1.0")
 OAUTH_IMAGE = "quay.io/oauth2-proxy/oauth2-proxy:v7.6.0"
 ISSUER = os.environ.get("KEYCLOAK_ISSUER", "https://keycloak.apps.example.com/realms/dsh")
@@ -71,6 +71,9 @@ def ensure(api_create, api_read, api_replace, body, name, ns):
 def reconcile(spec, meta, namespace, name, uid, patch, logger, **_):
     user = name
     host = spec["routeHost"]
+    owner_email = spec.get("ownerEmail")
+    if not owner_email:
+        raise kopf.PermanentError("spec.ownerEmail is required for Route isolation")
     suspended = bool(spec.get("suspended"))
     size = spec.get("storageSize", "20Gi")
 
@@ -121,6 +124,23 @@ def reconcile(spec, meta, namespace, name, uid, patch, logger, **_):
     dep["spec"]["replicas"] = replicas
     dep["spec"]["selector"]["matchLabels"] = {"dsh.user": user}
     dep["spec"]["template"]["metadata"] = {"labels": {"dsh.user": user, "app": "dsh"}}
+    dep["spec"]["template"]["spec"]["containers"] = [{
+        "name": "oauth2-proxy", "image": OAUTH_IMAGE,
+        "args": [
+            "--provider=oidc", f"--oidc-issuer-url={ISSUER}",
+            "--client-id=dsh-oauth2-proxy",
+            "--client-secret-file=/etc/oauth2-proxy/client-secret",
+            "--cookie-secret-file=/etc/oauth2-proxy/cookie-secret",
+            "--http-address=0.0.0.0:8080",
+            "--upstream=http://127.0.0.1:3081",
+            f"--redirect-url=https://{host}/oauth2/callback",
+            "--skip-provider-button=true", "--pass-host-header=true",
+            "--scope=openid", f"--email-allowlist={owner_email}",
+            "--cookie-secure=true", "--cookie-samesite=lax",
+            "--reverse-proxy=true", "--silence-ping-logging=true",
+        ],
+        "ports": [{"name": "http", "containerPort": 8080}],
+    }]
     ensure(apps.create_namespaced_deployment,
            apps.read_namespaced_deployment, apps.replace_namespaced_deployment,
            dep, user_dep, namespace)
@@ -136,9 +156,8 @@ def reconcile(spec, meta, namespace, name, uid, patch, logger, **_):
     # TODO Route: use route.openshift.io/v1 via the dynamic client, same
     # ensure() pattern (host=spec.routeHost, service dsh-<user>, TLS edge).
 
-    # 5. Kong (KIC CRs) — only when a per-user quota is requested.
-    if spec.get("quotaPerHour", 0) > 0:
-        ensure_kong_objects(user, spec["quotaPerHour"], namespace)
+    # 5. Quota is a uniform Kong + Redis policy, not a per-user KIC plugin.
+    # The legacy quotaPerHour field is retained only for CR compatibility.
 
     patch.status["phase"] = ("Suspended" if suspended
                              else "IdleScaled" if (existed and not replicas)
@@ -261,37 +280,6 @@ def ensure_keycloak_egress_client(user):
     POST if missing; GET /.../client-secret for the secret. Credential lives
     in the operator's own Secret. TODO: implement with requests."""
     return None
-
-
-def ensure_kong_objects(user, quota, ns):
-    """Kong Ingress Controller CRs — no Admin API, no declarative file.
-    Consumer binds from the claim in the scaled shape; per-user consumer +
-    plugin exist only when a quota is set."""
-    consumer = {
-        "apiVersion": "configuration.konghq.com/v1", "kind": "KongConsumer",
-        "metadata": {"name": f"dsh-{user}", "namespace": ns,
-                     "annotations": {"kubernetes.io/ingress.class": "kong"}},
-        "username": f"dsh-{user}", "custom_id": user,
-    }
-    plugin = {
-        "apiVersion": "configuration.konghq.com/v1", "kind": "KongPlugin",
-        "metadata": {"name": f"dsh-quota-{user}", "namespace": ns},
-        "plugin": "rate-limiting-advanced",
-        "config": {"limit": [quota], "window_size": [3600],
-                   "window_type": "sliding", "limit_by": "consumer",
-                   "namespace": "dsh-quotas"},
-    }
-    # KIC reads these CRs; apply via the dynamic client:
-    for body, plural in ((consumer, "kongconsumers"), (plugin, "kongplugins")):
-        try:
-            custom.get_namespaced_custom_object("configuration.konghq.com", "v1", ns, plural, body["metadata"]["name"])
-        except kubernetes.client.ApiException as e:
-            if e.status == 404:
-                custom.create_namespaced_custom_object("configuration.konghq.com", "v1", ns, plural, body)
-            else:
-                raise
-        else:
-            custom.replace_namespaced_custom_object("configuration.konghq.com", "v1", ns, plural, body["metadata"]["name"], body)
 
 
 @kopf.on.delete(GROUP, VERSION, PLURAL)

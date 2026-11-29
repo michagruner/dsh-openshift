@@ -59,16 +59,12 @@ With a single quota for everyone you need **no per-user Kong objects** — the
 scaled shape from `kong-scale-1000-users.yaml` already is your steady state:
 
 - **Validation**: one consumer credential (the realm key) covers all users.
-- **Identity**: claims surface as `X-AD-User` (request-transformer), so logs
-  attribute every call to the AD user for free.
+- **Identity**: `dsh-quota` validates the issuer and uses only the validated
+  `dsh-egress-<user>` `azp` claim; it never alternates identity claims.
 - **Per-user counting with one shared limit** (recommended — one shared
   bucket would let a single busy user starve everyone):
-  - *Kong Enterprise*: OIDC plugin binds the consumer from the claim
-    (`consumer_claim: preferred_username`), `rate-limiting-advanced` counts
-    `limit_by: consumer`. Kong auto-creates the ephemeral consumer per
-    request — you never manage those rows.
-  - *Kong OSS*: the `dsh-quota-plugin/` custom plugin counts per
-    `preferred_username` in Redis; the limit lives in the plugin config.
+  - `dsh-quota-plugin/` counts requests and reserved/actual tokens per user in
+    Redis. The limit lives in one Kong plugin config; see `VLLM-QUOTA.md`.
 - Changing the quota for everyone = edit one plugin config. Done.
 
 ## Scale-to-zero keeps the one-namespace model cheap

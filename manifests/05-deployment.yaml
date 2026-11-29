@@ -55,7 +55,7 @@ spec:
             - --skip-provider-button=true
             - --pass-host-header=true        # DSH's fence needs the browser Host
             - --scope=openid
-            - --email-domain=*               # every authenticated AD user; tighten if wanted
+            - --email-allowlist=alice@example.com  # Route is private to this owner
             - --cookie-secure=true           # external leg is HTTPS (Route)
             - --cookie-samesite=lax
             - --reverse-proxy=true
@@ -82,7 +82,7 @@ spec:
 
         # ── 2. DSH itself: loopback listener, all state on the PVC ──
         - name: dsh
-          image: registry.example.com/dsh/dsh-web:0.2.2
+          image: registry.example.com/dsh/dsh-web:0.2.2-vllm.1
           workingDir: /data/workspace        # agent's default working directory
           ports:
             - name: dsh

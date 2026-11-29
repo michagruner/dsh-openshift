@@ -1,0 +1,11 @@
+# dsh-opencode-vllm bundle layer.
+# Registers the OpenAI-compatible vLLM provider route. The managed OpenShift
+# overlay supplies the loopback Kong endpoints and quota settings.
+#
+# `name` must be the FULL package specifier as installed in the profile's
+# node_modules. Quote it: an unquoted YAML scalar starting with `@` fails.
+- insert:
+    - id: llm-opencode
+      name: "@local/dsh-opencode-vllm"
+      config:
+        apiKeyEnv: OPENCODE_API_KEY

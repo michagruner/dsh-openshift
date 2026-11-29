@@ -28,7 +28,7 @@ rules:
   # (scale/ONE-GROUP-RECIPE.md); the operator does the provisioning
   - apiGroups: ["dsh.example.com"]
     resources: ["dshusers"]
-    verbs: ["get", "create"]
+    verbs: ["get", "create", "patch"]  # repair ownerEmail/ownerSubject before wake
   # stamp status.lastSeenAt for the operator's warm pool ranking
   - apiGroups: ["dsh.example.com"]
     resources: ["dshusers/status"]

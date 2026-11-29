@@ -43,7 +43,12 @@ spec:
                   default: 30         # operator scales to 0 after this much quiet time
                 routeHost:
                   type: string        # e.g. dsh-alice.apps.example.com
-              required: [routeHost]
+                ownerEmail:
+                  type: string        # exact oauth2-proxy Route allowlist identity
+                  format: email
+                ownerSubject:
+                  type: string        # stable OIDC sub; collision detection only
+              required: [routeHost, ownerEmail]
             status:
               type: object
               properties:
@@ -81,3 +86,5 @@ spec:
   quotaPerHour: 5000
   suspended: false
   routeHost: dsh-alice.apps.example.com
+  ownerEmail: alice@example.com
+  ownerSubject: REPLACE-WITH-OIDC-SUBJECT

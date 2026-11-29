@@ -1,0 +1,6 @@
+**/node_modules
+**/.git
+**/dist
+**/coverage
+**/*.log
+portal/brand-web/node_modules

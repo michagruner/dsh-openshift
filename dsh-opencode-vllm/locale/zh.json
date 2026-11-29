@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "vLLM 配额提供方",
+    "description": "为 DSH 添加兼容 OpenAI 的 vLLM 提供方，并显示每个用户在 5 小时、每周和每月窗口中的请求数与令牌配额。点击 vLLM 配额卡片可打开详细面板；配额状态通过 usageUrl 读取。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
